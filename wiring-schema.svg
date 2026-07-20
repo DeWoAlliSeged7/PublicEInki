@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 800" font-family="'Segoe UI', Arial, sans-serif">
+  <rect x="0" y="0" width="1080" height="800" fill="#ffffff"/>
+
+  <!-- Titel -->
+  <text x="540" y="38" text-anchor="middle" font-size="26" font-weight="700" fill="#0f172a">Inki – Verdrahtung / Wiring</text>
+  <text x="540" y="62" text-anchor="middle" font-size="14" fill="#475569">ESP32-C3 · alle GND gemeinsam · E-Paper &amp; PIR an 3V3</text>
+
+  <!-- ============ E-PAPER ============ -->
+  <rect x="90" y="150" width="210" height="355" rx="12" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+  <text x="195" y="176" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">E-Paper 4.2″</text>
+  <text x="195" y="194" text-anchor="middle" font-size="11" fill="#64748b">GDEY042T81 (SPI)</text>
+  <line x1="102" y1="205" x2="288" y2="205" stroke="#e2e8f0" stroke-width="1.5"/>
+  <text x="288" y="234" text-anchor="end" font-size="13" fill="#0f172a">CLK</text>
+  <text x="288" y="269" text-anchor="end" font-size="13" fill="#0f172a">DIN</text>
+  <text x="288" y="304" text-anchor="end" font-size="13" fill="#0f172a">CS</text>
+  <text x="288" y="339" text-anchor="end" font-size="13" fill="#0f172a">DC</text>
+  <text x="288" y="374" text-anchor="end" font-size="13" fill="#0f172a">RST</text>
+  <text x="288" y="409" text-anchor="end" font-size="13" fill="#0f172a">BUSY</text>
+  <text x="150" y="492" text-anchor="middle" font-size="13" fill="#0f172a">VCC</text>
+  <text x="230" y="492" text-anchor="middle" font-size="13" fill="#0f172a">GND</text>
+
+  <!-- ============ ESP32-C3 ============ -->
+  <rect x="440" y="150" width="200" height="355" rx="12" fill="#eef2ff" stroke="#3730a3" stroke-width="2"/>
+  <text x="540" y="178" text-anchor="middle" font-size="16" font-weight="700" fill="#312e81">ESP32-C3</text>
+  <line x1="452" y1="196" x2="628" y2="196" stroke="#c7d2fe" stroke-width="1.5"/>
+  <text x="452" y="234" text-anchor="start" font-size="13" font-weight="600" fill="#312e81">GPIO4</text>
+  <text x="452" y="269" text-anchor="start" font-size="13" font-weight="600" fill="#312e81">GPIO5</text>
+  <text x="452" y="304" text-anchor="start" font-size="13" font-weight="600" fill="#312e81">GPIO8</text>
+  <text x="452" y="339" text-anchor="start" font-size="13" font-weight="600" fill="#312e81">GPIO9</text>
+  <text x="452" y="374" text-anchor="start" font-size="13" font-weight="600" fill="#312e81">GPIO10</text>
+  <text x="452" y="409" text-anchor="start" font-size="13" font-weight="600" fill="#312e81">GPIO3</text>
+  <text x="628" y="254" text-anchor="end" font-size="13" font-weight="600" fill="#312e81">GPIO1</text>
+  <text x="628" y="344" text-anchor="end" font-size="13" font-weight="600" fill="#312e81">GPIO2</text>
+  <text x="512" y="492" text-anchor="middle" font-size="13" font-weight="600" fill="#312e81">3V3</text>
+  <text x="580" y="492" text-anchor="middle" font-size="13" font-weight="600" fill="#312e81">GND</text>
+
+  <!-- ============ PIR ============ -->
+  <rect x="800" y="150" width="210" height="150" rx="12" fill="#f0fdf4" stroke="#166534" stroke-width="2"/>
+  <text x="905" y="178" text-anchor="middle" font-size="15" font-weight="700" fill="#14532d">PIR-Sensor</text>
+  <text x="905" y="196" text-anchor="middle" font-size="11" fill="#4d7c5a">Bewegung (3,3 V)</text>
+  <text x="812" y="254" text-anchor="start" font-size="13" fill="#0f172a">OUT</text>
+  <text x="855" y="288" text-anchor="middle" font-size="13" fill="#0f172a">VCC</text>
+  <text x="935" y="288" text-anchor="middle" font-size="13" fill="#0f172a">GND</text>
+
+  <!-- ============ TASTER ============ -->
+  <rect x="800" y="360" width="210" height="110" rx="12" fill="#fff7ed" stroke="#9a3412" stroke-width="2"/>
+  <text x="905" y="388" text-anchor="middle" font-size="15" font-weight="700" fill="#7c2d12">Taster</text>
+  <text x="905" y="406" text-anchor="middle" font-size="11" fill="#a1552e">gegen GND · aktiv LOW · interner Pull-up</text>
+
+  <!-- ================= SIGNAL-WIRES ================= -->
+  <g stroke="#2563eb" stroke-width="3" fill="none">
+    <line x1="300" y1="230" x2="440" y2="230"/>
+    <line x1="300" y1="265" x2="440" y2="265"/>
+  </g>
+  <text x="370" y="223" text-anchor="middle" font-size="11" fill="#2563eb">GPIO4</text>
+  <text x="370" y="258" text-anchor="middle" font-size="11" fill="#2563eb">GPIO5</text>
+  <g stroke="#0d9488" stroke-width="3" fill="none">
+    <line x1="300" y1="300" x2="440" y2="300"/>
+    <line x1="300" y1="335" x2="440" y2="335"/>
+    <line x1="300" y1="370" x2="440" y2="370"/>
+    <line x1="300" y1="405" x2="440" y2="405"/>
+  </g>
+  <text x="370" y="293" text-anchor="middle" font-size="11" fill="#0d9488">GPIO8</text>
+  <text x="370" y="328" text-anchor="middle" font-size="11" fill="#0d9488">GPIO9</text>
+  <text x="370" y="363" text-anchor="middle" font-size="11" fill="#0d9488">GPIO10</text>
+  <text x="370" y="398" text-anchor="middle" font-size="11" fill="#0d9488">GPIO3</text>
+  <line x1="640" y1="250" x2="800" y2="250" stroke="#16a34a" stroke-width="3"/>
+  <text x="720" y="243" text-anchor="middle" font-size="11" fill="#16a34a">GPIO1</text>
+  <polyline points="800,415 720,415 720,340 640,340" fill="none" stroke="#ea580c" stroke-width="3"/>
+  <text x="686" y="333" text-anchor="middle" font-size="11" fill="#ea580c">GPIO2</text>
+
+  <!-- ================= STROMSCHIENEN ================= -->
+  <line x1="150" y1="560" x2="960" y2="560" stroke="#dc2626" stroke-width="3.5"/>
+  <rect x="988" y="548" width="52" height="24" rx="5" fill="#dc2626"/>
+  <text x="1014" y="565" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">3V3</text>
+  <line x1="150" y1="608" x2="960" y2="608" stroke="#111827" stroke-width="3.5"/>
+  <rect x="988" y="596" width="52" height="24" rx="5" fill="#111827"/>
+  <text x="1014" y="613" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">GND</text>
+
+  <!-- 3V3-Abgänge (rot) -->
+  <g stroke="#dc2626" stroke-width="3" fill="none">
+    <line x1="150" y1="505" x2="150" y2="560"/>
+    <line x1="512" y1="505" x2="512" y2="560"/>
+    <line x1="860" y1="300" x2="860" y2="560"/>
+  </g>
+  <!-- GND-Abgänge (schwarz) -->
+  <g stroke="#111827" stroke-width="3" fill="none">
+    <line x1="230" y1="505" x2="230" y2="608"/>
+    <line x1="580" y1="505" x2="580" y2="608"/>
+    <line x1="935" y1="300" x2="935" y2="608"/>
+    <line x1="855" y1="470" x2="855" y2="608"/>
+  </g>
+  <g fill="#dc2626">
+    <circle cx="150" cy="560" r="4.5"/><circle cx="512" cy="560" r="4.5"/><circle cx="860" cy="560" r="4.5"/>
+  </g>
+  <g fill="#111827">
+    <circle cx="230" cy="608" r="4.5"/><circle cx="580" cy="608" r="4.5"/><circle cx="935" cy="608" r="4.5"/><circle cx="855" cy="608" r="4.5"/>
+  </g>
+
+  <!-- ================= AKKU + LADEREGLER ================= -->
+  <rect x="100" y="655" width="250" height="90" rx="10" fill="#fffbeb" stroke="#92400e" stroke-width="2"/>
+  <text x="225" y="680" text-anchor="middle" font-size="14" font-weight="700" fill="#7c2d12">Akku + Laderegler</text>
+  <text x="225" y="700" text-anchor="middle" font-size="11" fill="#a16207">z. B. TP4056 · USB-C lädt den Akku</text>
+  <text x="170" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#dc2626">+</text>
+  <text x="290" y="726" text-anchor="middle" font-size="15" font-weight="700" fill="#111827">–</text>
+
+  <!-- Minus zur GND-Schiene -->
+  <line x1="290" y1="655" x2="290" y2="608" stroke="#111827" stroke-width="3"/>
+  <circle cx="290" cy="608" r="4.5" fill="#111827"/>
+
+  <!-- Plus über HAUPTSCHALTER zur 3V3-Schiene (kreuzt GND ohne Verbindung) -->
+  <line x1="170" y1="655" x2="170" y2="645" stroke="#dc2626" stroke-width="3"/>
+  <line x1="170" y1="612" x2="170" y2="560" stroke="#dc2626" stroke-width="3"/>
+  <circle cx="170" cy="560" r="4.5" fill="#dc2626"/>
+  <!-- Schaltersymbol -->
+  <circle cx="170" cy="645" r="4" fill="#dc2626"/>
+  <circle cx="170" cy="612" r="4" fill="#dc2626"/>
+  <line x1="170" y1="645" x2="189" y2="618" stroke="#dc2626" stroke-width="3"/>
+  <text x="200" y="626" text-anchor="start" font-size="13" font-weight="700" fill="#b91c1c">Hauptschalter</text>
+  <text x="200" y="643" text-anchor="start" font-size="10.5" fill="#b91c1c">(trennt Akku vom ESP)</text>
+
+  <!-- Warnhinweis -->
+  <rect x="400" y="652" width="470" height="94" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+  <text x="418" y="678" text-anchor="start" font-size="13" font-weight="700" fill="#991b1b">⚠ Beim Flashen über USB: Hauptschalter AUS</text>
+  <text x="418" y="700" text-anchor="start" font-size="12" fill="#7f1d1d">Sonst bekommt der ESP gleichzeitig aus Akku UND USB Strom.</text>
+  <text x="418" y="718" text-anchor="start" font-size="12" fill="#7f1d1d">Schalter offen = Akku getrennt, ESP nur über den USB-Port</text>
+  <text x="418" y="736" text-anchor="start" font-size="12" fill="#7f1d1d">versorgt. Für den Normalbetrieb den Schalter wieder EIN.</text>
+
+  <!-- ================= LEGENDE ================= -->
+  <g font-size="12" fill="#334155">
+    <line x1="150" y1="772" x2="180" y2="772" stroke="#2563eb" stroke-width="3"/>
+    <text x="186" y="776">SPI (CLK/DIN)</text>
+    <line x1="300" y1="772" x2="330" y2="772" stroke="#0d9488" stroke-width="3"/>
+    <text x="336" y="776">Steuerung (CS/DC/RST/BUSY)</text>
+    <line x1="560" y1="772" x2="590" y2="772" stroke="#16a34a" stroke-width="3"/>
+    <text x="596" y="776">PIR</text>
+    <line x1="648" y1="772" x2="678" y2="772" stroke="#ea580c" stroke-width="3"/>
+    <text x="684" y="776">Taster</text>
+    <line x1="758" y1="772" x2="788" y2="772" stroke="#dc2626" stroke-width="3"/>
+    <text x="794" y="776">3V3 / +</text>
+    <line x1="866" y1="772" x2="896" y2="772" stroke="#111827" stroke-width="3"/>
+    <text x="902" y="776">GND / –</text>
+  </g>
+</svg>
