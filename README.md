@@ -10,7 +10,7 @@ Akku lange hält (min. 2 Monate) . Aufgeweckt wird es stündlich, per Bewegungsm
 > Das Wetter kommt von der **SRF Meteo API** (kostenloser Schlüssel nötig, Schweiz),
 > die Busse von `transport.opendata.ch`. Einrichtung: **[home-assistant.md](home-assistant.md)**.
 
-![Foto des fertigen Geräts](bilder/inki-fertig.jpg)
+![Foto des fertigen Geräts](bilder/inki-)
 <!-- TODO: echtes Foto des gedruckten & zusammengebauten Geräts einfügen.
      MakerWorld verlangt seit Feb 2026 mindestens ein echtes Foto in der Galerie. -->
 
