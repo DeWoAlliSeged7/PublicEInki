@@ -1,0 +1,279 @@
+# =============================================================================
+#  INKI – Home-Assistant-Konfiguration (Wetter + Bus)
+# =============================================================================
+#  Liefert alle Sensoren, die die Inki-Firmware erwartet.
+#  Datenquellen:  SRF Meteo API (Wetter) + transport.opendata.ch (Bus)
+#
+#  EINBAUEN (empfohlen: als Package):
+#   1) In configuration.yaml einmalig aktivieren:
+#        homeassistant:
+#          packages: !include_dir_named packages
+#   2) Diese Datei als  packages/inki.yaml  ablegen.
+#   3) In HAs secrets.yaml eine Zeile ergaenzen (siehe home-assistant.md):
+#        srf_meteo_basic_auth: "Basic <dein-base64-key>"
+#   4) HA neu starten.
+#
+#  ANPASSEN (an DEINEN Standort/Haltestelle):
+#   - Koordinaten 47.4106,9.3322  ->  dein Ort (zweimal: rest_command-Test + rest-Sensor)
+#   - "St.%20Gallen,%20Hinterberg" ->  deine Haltestelle (URL-codiert)
+# =============================================================================
+
+# --- Zwischenspeicher fuer das SRF-Zeitticket (Token) ---
+input_text:
+  srf_meteo_token:
+    name: "SRF Meteo Token"
+    max: 255
+
+# --- SRF-Login: holt einen frischen Access-Token ---
+rest_command:
+  srf_meteo_login:
+    url: "https://api.srgssr.ch/oauth/v1/accesstoken?grant_type=client_credentials"
+    method: POST
+    headers:
+      Authorization: !secret srf_meteo_basic_auth   # aus HAs secrets.yaml
+      Accept: "application/json"
+
+  # Optionaler Test-Abruf (nur fuer den Debugger unten)
+  srf_meteo_test_fetch:
+    url: "https://api.srgssr.ch/srf-meteo/v2/forecastpoint/47.4106,9.3322"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ token }}"
+
+rest:
+  # ---------------------------------------------------------------------------
+  #  BUS-ABFAHRTEN (transport.opendata.ch)
+  # ---------------------------------------------------------------------------
+  - resource: "http://transport.opendata.ch/v1/stationboard?station=St.%20Gallen,%20Hinterberg&limit=3"
+    scan_interval: 60
+    sensor:
+      - name: "St. Gallen Hinterberg Abfahrt 1 Raw"
+        value_template: >
+          {% if value_json.stationboard | length > 0 %}
+            {{ value_json.stationboard[0].stop.departure }}
+          {% else %}
+            unavailable
+          {% endif %}
+        json_attributes_path: "$.stationboard[0]"
+        json_attributes: [to, number]
+
+      - name: "St. Gallen Hinterberg Abfahrt 2 Raw"
+        value_template: >
+          {% if value_json.stationboard | length > 1 %}
+            {{ value_json.stationboard[1].stop.departure }}
+          {% else %}
+            unavailable
+          {% endif %}
+        json_attributes_path: "$.stationboard[1]"
+        json_attributes: [to, number]
+
+      - name: "St. Gallen Hinterberg Abfahrt 3 Raw"
+        value_template: >
+          {% if value_json.stationboard | length > 2 %}
+            {{ value_json.stationboard[2].stop.departure }}
+          {% else %}
+            unavailable
+          {% endif %}
+        json_attributes_path: "$.stationboard[2]"
+        json_attributes: [to, number]
+
+  # ---------------------------------------------------------------------------
+  #  SRF WETTER V2
+  #  scan_interval bewusst ~1 Jahr: der Abruf wird NUR ueber die Automation
+  #  ausgeloest (mit frischem Token), nicht automatisch.
+  # ---------------------------------------------------------------------------
+  - resource: "https://api.srgssr.ch/srf-meteo/v2/forecastpoint/47.4106,9.3322"
+    scan_interval: 31536000
+    headers:
+      Authorization: "Bearer {{ states('input_text.srf_meteo_token') }}"
+    sensor:
+      # --- AKTUELL (nach aktueller Stunde) ---
+      - name: "Wetter Aktuell Code"
+        unique_id: wetter_aktuell_code
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour].symbol_code }}{% else %}0{% endif %}
+      - name: "Wetter Aktuell Temperatur"
+        unique_id: wetter_aktuell_temp
+        unit_of_measurement: "°C"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour].TTT_C }}{% else %}0{% endif %}
+      - name: "Wetter Aktuell Regenwahrscheinlichkeit"
+        unique_id: wetter_aktuell_rain_prob
+        unit_of_measurement: "%"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour].PROBPCP_PERCENT }}{% else %}0{% endif %}
+      - name: "Wetter Aktuell Windgeschwindigkeit"
+        unique_id: wetter_aktuell_wind
+        unit_of_measurement: "km/h"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour].FF_KMH }}{% else %}0{% endif %}
+
+      # --- HEUTE Hoch/Tief ---
+      - name: "Wetter Vorhersage Tag 0 Temp Max"
+        unique_id: wetter_fc_tag0_max
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[0].TX_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 0 Temp Min"
+        unique_id: wetter_fc_tag0_min
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[0].TN_C }}{% else %}0{% endif %}
+
+      # --- STUNDEN-VORSCHAU +4h / +8h ---
+      - name: "Wetter Vorhersage +4h Temp"
+        unique_id: wetter_fc_plus4_temp
+        unit_of_measurement: "°C"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour + 4].TTT_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage +4h Code"
+        unique_id: wetter_fc_plus4_code
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour + 4].symbol_code }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage +4h Regenwahrscheinlichkeit"
+        unique_id: wetter_fc_plus4_prob
+        unit_of_measurement: "%"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour + 4].PROBPCP_PERCENT }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage +8h Temp"
+        unique_id: wetter_fc_plus8_temp
+        unit_of_measurement: "°C"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour + 8].TTT_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage +8h Code"
+        unique_id: wetter_fc_plus8_code
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour + 8].symbol_code }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage +8h Regenwahrscheinlichkeit"
+        unique_id: wetter_fc_plus8_prob
+        unit_of_measurement: "%"
+        value_template: >
+          {% if value_json is defined and value_json.hours is defined %}{{ value_json.hours[now().hour + 8].PROBPCP_PERCENT }}{% else %}0{% endif %}
+
+      # --- TAGES-VORSCHAU Tag 1–4 ---
+      - name: "Wetter Vorhersage Tag 1 Temp Max"
+        unique_id: wetter_fc_tag1_max
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[1].TX_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 1 Temp Min"
+        unique_id: wetter_fc_tag1_min
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[1].TN_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 1 Code"
+        unique_id: wetter_fc_tag1_code
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[1].symbol_code }}{% else %}0{% endif %}
+
+      - name: "Wetter Vorhersage Tag 2 Temp Max"
+        unique_id: wetter_fc_tag2_max
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[2].TX_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 2 Temp Min"
+        unique_id: wetter_fc_tag2_min
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[2].TN_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 2 Code"
+        unique_id: wetter_fc_tag2_code
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[2].symbol_code }}{% else %}0{% endif %}
+
+      - name: "Wetter Vorhersage Tag 3 Temp Max"
+        unique_id: wetter_fc_tag3_max
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[3].TX_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 3 Temp Min"
+        unique_id: wetter_fc_tag3_min
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[3].TN_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 3 Code"
+        unique_id: wetter_fc_tag3_code
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[3].symbol_code }}{% else %}0{% endif %}
+
+      - name: "Wetter Vorhersage Tag 4 Temp Max"
+        unique_id: wetter_fc_tag4_max
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[4].TX_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 4 Temp Min"
+        unique_id: wetter_fc_tag4_min
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[4].TN_C }}{% else %}0{% endif %}
+      - name: "Wetter Vorhersage Tag 4 Code"
+        unique_id: wetter_fc_tag4_code
+        value_template: >
+          {% if value_json is defined and value_json.days is defined %}{{ value_json.days[4].symbol_code }}{% else %}0{% endif %}
+
+# --- Aufbereitung: Roh-Zeitstempel -> Abfahrt als HH:MM ---
+template:
+  - sensor:
+      - name: "Bus 1 Minuten"
+        unique_id: bus1_minuten_calc
+        state: >
+          {% set t = states('sensor.st_gallen_hinterberg_abfahrt_1_raw') %}
+          {% if t not in ['unavailable', 'unknown', 'None'] %}{{ as_timestamp(t) | timestamp_custom('%H:%M') }}{% else %}--{% endif %}
+        attributes:
+          ziel: "{{ state_attr('sensor.st_gallen_hinterberg_abfahrt_1_raw', 'to') }}"
+          linie: "{{ state_attr('sensor.st_gallen_hinterberg_abfahrt_1_raw', 'number') }}"
+      - name: "Bus 2 Minuten"
+        unique_id: bus2_minuten_calc
+        state: >
+          {% set t = states('sensor.st_gallen_hinterberg_abfahrt_2_raw') %}
+          {% if t not in ['unavailable', 'unknown', 'None'] %}{{ as_timestamp(t) | timestamp_custom('%H:%M') }}{% else %}--{% endif %}
+        attributes:
+          ziel: "{{ state_attr('sensor.st_gallen_hinterberg_abfahrt_2_raw', 'to') }}"
+          linie: "{{ state_attr('sensor.st_gallen_hinterberg_abfahrt_2_raw', 'number') }}"
+      - name: "Bus 3 Minuten"
+        unique_id: bus3_minuten_calc
+        state: >
+          {% set t = states('sensor.st_gallen_hinterberg_abfahrt_3_raw') %}
+          {% if t not in ['unavailable', 'unknown', 'None'] %}{{ as_timestamp(t) | timestamp_custom('%H:%M') }}{% else %}--{% endif %}
+        attributes:
+          ziel: "{{ state_attr('sensor.st_gallen_hinterberg_abfahrt_3_raw', 'to') }}"
+          linie: "{{ state_attr('sensor.st_gallen_hinterberg_abfahrt_3_raw', 'number') }}"
+
+# --- Token alle 30 min erneuern und Wetter-Abruf ausloesen ---
+automation:
+  - id: srf_wetter_update_auto
+    alias: "SRF Wetter & Token Update"
+    trigger:
+      - platform: time_pattern
+        minutes: "/30"
+      - platform: homeassistant
+        event: start
+    action:
+      - service: rest_command.srf_meteo_login
+        response_variable: login_response
+      - service: input_text.set_value
+        target:
+          entity_id: input_text.srf_meteo_token
+        data:
+          value: "{{ login_response.content.access_token }}"
+      - delay: "00:00:03"
+      - service: homeassistant.update_entity
+        target:
+          entity_id: sensor.wetter_aktuell_temperatur
+
+  # --- OPTIONAL: Debugger. Manuell ausloesen; zeigt die API-Antwort als Notiz. ---
+  - id: srf_api_debugger
+    alias: "🛠️ SRF API Debugger"
+    trigger: []
+    action:
+      - service: rest_command.srf_meteo_login
+        response_variable: login_response
+      - if:
+          - condition: template
+            value_template: "{{ login_response.status != 200 }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              title: "❌ SRF Login Fehler"
+              message: "Status {{ login_response.status }}: {{ login_response.content | string }}"
+          - stop: "Login fehlgeschlagen"
+      - service: rest_command.srf_meteo_test_fetch
+        data:
+          token: "{{ login_response.content.access_token }}"
+        response_variable: weather_response
+      - service: persistent_notification.create
+        data:
+          title: "🔎 SRF Wetter API Ergebnis"
+          message: >
+            HTTP {{ weather_response.status }} (200=OK, 401=Token/Rechte, 404=Link).
+            Antwort (Anfang): {{ weather_response.content | string | truncate(1000, true, ' ...') }}

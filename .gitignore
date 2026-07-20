@@ -1,0 +1,5 @@
+# Niemals echte Geheimnisse veroeffentlichen:
+secrets.yaml
+
+# ESPHome-Build-Artefakte:
+.esphome/

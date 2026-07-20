@@ -1,0 +1,1094 @@
+# =============================================================================
+#  INKI – E-Paper Wetter- & Bus-Display  (ESP32-C3 + ESPHome)
+# =============================================================================
+#  Zeigt aktuelles Wetter, Regenwahrscheinlichkeit, Wind, die naechsten
+#  Busabfahrten und eine 4-Tage-Vorhersage auf einem 4.2" E-Paper an.
+#
+#  >>> WICHTIG: Dieses Display holt ALLE Daten aus Home Assistant. <<<
+#  Ohne eine HA-Instanz mit den passenden Sensoren bleibt das Display leer.
+#  Welche Sensoren (Entities) noetig sind, steht in home-assistant.md.
+#
+#  Vor dem ersten Flashen:
+#   1) secrets.yaml.example nach secrets.yaml kopieren und ausfuellen
+#      (WLAN, sowie neu erzeugte Keys/Passwoerter).
+#   2) Ordner  weather_icons/  und die Fonts (Roboto-Bold.ttf, roboto.ttf,
+#      materialdesignicons-webfont.ttf) neben diese YAML legen.
+#   3) Bei Bedarf die Entity-IDs unten an deine eigenen Sensoren anpassen.
+#
+#  Neue Keys erzeugen:
+#   - API-Key:  https://esphome.io  ->  "encryption key" Generator
+#   - OTA/AP-Passwort:  beliebiges starkes Passwort
+# =============================================================================
+
+esphome:
+  name: inki-display
+  friendly_name: Inki
+  min_version: 2025.11.0
+  name_add_mac_suffix: false
+
+  on_boot:
+    priority: 800
+    then:
+      - globals.set:
+          id: should_update
+          value: 'true'
+
+      # --- WARTE AUF VERBINDUNG ---
+      - wait_until:
+          condition: wifi.connected
+          timeout: 15s
+      - wait_until:
+          condition: api.connected
+          timeout: 15s
+      
+      # --- WARTE AUF ZEIT ---
+      - wait_until:
+          condition: time.has_time
+          timeout: 10s
+
+      # --- WARTE AUF SENSOR-DATEN ---
+      - wait_until:
+          condition:
+            lambda: |-
+              return id(temp_now).has_state() &&
+                     id(wetter_code).has_state() &&
+                     id(fc_plus4_code).has_state() &&
+                     id(fc_plus8_code).has_state() &&
+                     id(fc_d1_code).has_state() &&
+                     id(fc_d2_code).has_state() &&
+                     id(fc_d3_code).has_state() &&
+                     id(fc_d4_code).has_state();
+          timeout: 60s
+
+      - delay: 2s
+
+      # --- UPDATE ---
+      - logger.log: "Daten sind da (oder Timeout). Aktualisiere Display..."
+      - component.update: my_display
+      - delay: 5s 
+
+      # --- SCHLAFEN ---
+      - script.execute: go_to_sleep
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+    version: recommended
+
+logger:
+  level: DEBUG
+
+api:
+  encryption:
+    key: !secret api_encryption_key   # aus secrets.yaml – NICHT hier eintragen
+
+ota:
+  - platform: esphome
+    password: !secret ota_password    # aus secrets.yaml
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  # Optional: feste IP. Fuer die meisten reicht DHCP -> diesen Block loeschen.
+  # Wenn du eine feste IP willst, Werte an dein Netz anpassen:
+  # manual_ip:
+  #   static_ip: 192.168.1.208
+  #   gateway: 192.168.1.1
+  #   subnet: 255.255.255.0
+  
+  power_save_mode: none 
+  fast_connect: true
+
+  # Fallback-Hotspot, falls das WLAN nicht erreichbar ist:
+  ap:
+    ssid: "Inki-Fallback"
+    password: !secret ap_password     # aus secrets.yaml
+
+captive_portal:
+
+globals:
+  - id: should_update
+    type: bool
+    initial_value: 'true'
+
+time:
+  - platform: homeassistant
+    id: ha_time
+
+binary_sensor:
+  - platform: homeassistant
+    id: ha_maintenance_mode
+    entity_id: input_boolean.eink_wartungsmodus
+    on_state:
+      then:
+        - if:
+            condition:
+              binary_sensor.is_off: ha_maintenance_mode
+            then:
+              - script.execute: go_to_sleep
+
+  - platform: gpio
+    pin: GPIO1
+    name: "PIR Sensor"
+    id: pir_sensor
+
+  - platform: gpio
+    pin:
+      number: GPIO2
+      mode: INPUT_PULLUP
+      inverted: true
+      allow_other_uses: true
+    name: "Refresh Button"
+    id: refresh_button
+    filters:
+      - delayed_on: 100ms
+      - delayed_off: 100ms
+    on_press:
+      then:
+        - component.update: my_display
+
+
+# --- HIER IST DER ANCHOR FÜR ALLE ICONS ---
+# Wir behalten diesen Block, da du Symbole für Bus, Wind und Regenwahrscheinlichkeit nutzt!
+.mdi_icons: &mdi_icons "\U000F0599\U000F0594\U000F0595\U000F0590\U000F0597\U000F0596\U000F0591\U000F0598\U000F0593\U000F059D\U000F02D6\U000F0DA5\U000F0054\U000F07A0\U000F0B06\U000F067E\U000F0028\U000F0F2E\U000F0F2F\U000F0F36"
+
+font:
+  - file: "Roboto-Bold.ttf"
+    id: f_big
+    size: 50
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°äöüÄÖÜß"
+  - file: "Roboto-Bold.ttf"
+    id: f_huge
+    size: 40 
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°äöüÄÖÜß"
+  - file: "Roboto-Bold.ttf"
+    id: f_large
+    size: 30
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°äöüÄÖÜß"
+  - file: "Roboto-Bold.ttf"
+    id: f_large2
+    size: 24
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°äöüÄÖÜß"
+  - file: "Roboto-Bold.ttf"
+    id: f_med
+    size: 19
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°äöüÄÖÜß"
+  - file: "Roboto-Bold.ttf"
+    id: f_small
+    size: 15
+    glyphs: " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~°äöüÄÖÜß"
+  - file: "roboto.ttf"
+    id: f_tiny
+    size: 10
+    glyphs: "0123456789:.-/ "
+  
+  # MDI Fonts bleiben für die statischen Icons (Bus, Wind, Wassertropfen)
+  - file: "materialdesignicons-webfont.ttf"
+    id: i_huge
+    size: 60
+    glyphs: *mdi_icons
+  - file: "materialdesignicons-webfont.ttf"
+    id: i_large
+    size: 40
+    glyphs: *mdi_icons
+  - file: "materialdesignicons-webfont.ttf"
+    id: i_med
+    size: 30
+    glyphs: *mdi_icons
+  - file: "materialdesignicons-webfont.ttf"
+    id: i_small
+    size: 20
+    glyphs: *mdi_icons
+
+# --- BILDER DEKLARATION ---
+image:
+  # --- GROSSE BILDER (Für Aktuelles Wetter) ---
+  - file: "weather_icons/1.png"
+    id: icon_big_1
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/2.png"
+    id: icon_big_2
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/3.png"
+    id: icon_big_3
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/4.png"
+    id: icon_big_4
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/5.png"
+    id: icon_big_5
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/6.png"
+    id: icon_big_6
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/7.png"
+    id: icon_big_7
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/8.png"
+    id: icon_big_8
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/9.png"
+    id: icon_big_9
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/10.png"
+    id: icon_big_10
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/11.png"
+    id: icon_big_11
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/12.png"
+    id: icon_big_12
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/13.png"
+    id: icon_big_13
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/14.png"
+    id: icon_big_14
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/15.png"
+    id: icon_big_15
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/16.png"
+    id: icon_big_16
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/17.png"
+    id: icon_big_17
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/18.png"
+    id: icon_big_18
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/19.png"
+    id: icon_big_19
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/20.png"
+    id: icon_big_20
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/21.png"
+    id: icon_big_21
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/22.png"
+    id: icon_big_22
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/23.png"
+    id: icon_big_23
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/24.png"
+    id: icon_big_24
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/25.png"
+    id: icon_big_25
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/26.png"
+    id: icon_big_26
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/27.png"
+    id: icon_big_27
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/28.png"
+    id: icon_big_28
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/29.png"
+    id: icon_big_29
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/30.png"
+    id: icon_big_30
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-1.png"
+    id: icon_big_m1
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-2.png"
+    id: icon_big_m2
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-3.png"
+    id: icon_big_m3
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-4.png"
+    id: icon_big_m4
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-5.png"
+    id: icon_big_m5
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-6.png"
+    id: icon_big_m6
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-7.png"
+    id: icon_big_m7
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-8.png"
+    id: icon_big_m8
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-9.png"
+    id: icon_big_m9
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-10.png"
+    id: icon_big_m10
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-11.png"
+    id: icon_big_m11
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-12.png"
+    id: icon_big_m12
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-13.png"
+    id: icon_big_m13
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-14.png"
+    id: icon_big_m14
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-15.png"
+    id: icon_big_m15
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-16.png"
+    id: icon_big_m16
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-17.png"
+    id: icon_big_m17
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-18.png"
+    id: icon_big_m18
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-19.png"
+    id: icon_big_m19
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-20.png"
+    id: icon_big_m20
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-21.png"
+    id: icon_big_m21
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-22.png"
+    id: icon_big_m22
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-23.png"
+    id: icon_big_m23
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-24.png"
+    id: icon_big_m24
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-25.png"
+    id: icon_big_m25
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-26.png"
+    id: icon_big_m26
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-27.png"
+    id: icon_big_m27
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-28.png"
+    id: icon_big_m28
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-29.png"
+    id: icon_big_m29
+    type: BINARY
+    resize: 110x110
+  - file: "weather_icons/-30.png"
+    id: icon_big_m30
+    type: BINARY
+    resize: 110x110
+
+  # --- KLEINE BILDER (Für Vorhersage) ---
+  - file: "weather_icons/1.png"
+    id: icon_small_1
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/2.png"
+    id: icon_small_2
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/3.png"
+    id: icon_small_3
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/4.png"
+    id: icon_small_4
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/5.png"
+    id: icon_small_5
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/6.png"
+    id: icon_small_6
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/7.png"
+    id: icon_small_7
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/8.png"
+    id: icon_small_8
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/9.png"
+    id: icon_small_9
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/10.png"
+    id: icon_small_10
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/11.png"
+    id: icon_small_11
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/12.png"
+    id: icon_small_12
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/13.png"
+    id: icon_small_13
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/14.png"
+    id: icon_small_14
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/15.png"
+    id: icon_small_15
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/16.png"
+    id: icon_small_16
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/17.png"
+    id: icon_small_17
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/18.png"
+    id: icon_small_18
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/19.png"
+    id: icon_small_19
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/20.png"
+    id: icon_small_20
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/21.png"
+    id: icon_small_21
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/22.png"
+    id: icon_small_22
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/23.png"
+    id: icon_small_23
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/24.png"
+    id: icon_small_24
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/25.png"
+    id: icon_small_25
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/26.png"
+    id: icon_small_26
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/27.png"
+    id: icon_small_27
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/28.png"
+    id: icon_small_28
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/29.png"
+    id: icon_small_29
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/30.png"
+    id: icon_small_30
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-1.png"
+    id: icon_small_m1
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-2.png"
+    id: icon_small_m2
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-3.png"
+    id: icon_small_m3
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-4.png"
+    id: icon_small_m4
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-5.png"
+    id: icon_small_m5
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-6.png"
+    id: icon_small_m6
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-7.png"
+    id: icon_small_m7
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-8.png"
+    id: icon_small_m8
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-9.png"
+    id: icon_small_m9
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-10.png"
+    id: icon_small_m10
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-11.png"
+    id: icon_small_m11
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-12.png"
+    id: icon_small_m12
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-13.png"
+    id: icon_small_m13
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-14.png"
+    id: icon_small_m14
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-15.png"
+    id: icon_small_m15
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-16.png"
+    id: icon_small_m16
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-17.png"
+    id: icon_small_m17
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-18.png"
+    id: icon_small_m18
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-19.png"
+    id: icon_small_m19
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-20.png"
+    id: icon_small_m20
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-21.png"
+    id: icon_small_m21
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-22.png"
+    id: icon_small_m22
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-23.png"
+    id: icon_small_m23
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-24.png"
+    id: icon_small_m24
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-25.png"
+    id: icon_small_m25
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-26.png"
+    id: icon_small_m26
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-27.png"
+    id: icon_small_m27
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-28.png"
+    id: icon_small_m28
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-29.png"
+    id: icon_small_m29
+    type: BINARY
+    resize: 50x50
+  - file: "weather_icons/-30.png"
+    id: icon_small_m30
+    type: BINARY
+    resize: 50x50
+
+# =============================================================================
+#  DATENQUELLEN AUS HOME ASSISTANT
+# -----------------------------------------------------------------------------
+#  Alle "entity_id:" unten muessen zu Sensoren passen, die in DEINEM Home
+#  Assistant existieren. Die Namen hier sind Beispiele – passe sie an deine
+#  eigenen Entities an (oder benenne deine HA-Sensoren genau so).
+#  Wetter-"code": Ganzzahl; positiv = Tag, negativ = Nacht; Betrag 1..30
+#  waehlt das Icon weather_icons/<code>.png. Details: home-assistant.md
+# =============================================================================
+sensor:
+  - platform: homeassistant
+    id: temp_now
+    entity_id: sensor.wetter_aktuell_temperatur
+  - platform: homeassistant
+    id: wind_speed
+    entity_id: sensor.wetter_aktuell_windgeschwindigkeit
+  - platform: homeassistant
+    id: rain_prob
+    entity_id: sensor.wetter_aktuell_regenwahrscheinlichkeit
+  - platform: homeassistant
+    id: fc_d0_max
+    entity_id: sensor.wetter_vorhersage_tag_0_temp_max
+  - platform: homeassistant
+    id: fc_d0_min
+    entity_id: sensor.wetter_vorhersage_tag_0_temp_min
+  - platform: homeassistant
+    id: fc_d1_max
+    entity_id: sensor.wetter_vorhersage_tag_1_temp_max
+  - platform: homeassistant
+    id: fc_d1_min
+    entity_id: sensor.wetter_vorhersage_tag_1_temp_min
+  - platform: homeassistant
+    id: fc_d2_max
+    entity_id: sensor.wetter_vorhersage_tag_2_temp_max
+  - platform: homeassistant
+    id: fc_d2_min
+    entity_id: sensor.wetter_vorhersage_tag_2_temp_min
+  - platform: homeassistant
+    id: fc_d3_max
+    entity_id: sensor.wetter_vorhersage_tag_3_temp_max
+  - platform: homeassistant
+    id: fc_d3_min
+    entity_id: sensor.wetter_vorhersage_tag_3_temp_min
+  - platform: homeassistant
+    id: fc_d4_max
+    entity_id: sensor.wetter_vorhersage_tag_4_temp_max
+  - platform: homeassistant
+    id: fc_d4_min
+    entity_id: sensor.wetter_vorhersage_tag_4_temp_min
+  - platform: homeassistant
+    id: fc_plus4_temp
+    entity_id: sensor.wetter_vorhersage_4h_temp
+  - platform: homeassistant
+    id: fc_plus8_temp
+    entity_id: sensor.wetter_vorhersage_8h_temp
+  - platform: homeassistant
+    id: fc_plus4_prob
+    entity_id: sensor.wetter_vorhersage_4h_regenwahrscheinlichkeit
+  - platform: homeassistant
+    id: fc_plus8_prob
+    entity_id: sensor.wetter_vorhersage_8h_regenwahrscheinlichkeit
+
+text_sensor:
+  - platform: homeassistant
+    id: wetter_code
+    entity_id: sensor.wetter_aktuell_code
+  - platform: homeassistant
+    id: fc_d1_code
+    entity_id: sensor.wetter_vorhersage_tag_1_code
+  - platform: homeassistant
+    id: fc_d2_code
+    entity_id: sensor.wetter_vorhersage_tag_2_code
+  - platform: homeassistant
+    id: fc_d3_code
+    entity_id: sensor.wetter_vorhersage_tag_3_code
+  - platform: homeassistant
+    id: fc_d4_code
+    entity_id: sensor.wetter_vorhersage_tag_4_code
+  - platform: homeassistant
+    id: fc_plus4_code
+    entity_id: sensor.wetter_vorhersage_4h_code
+  - platform: homeassistant
+    id: fc_plus8_code
+    entity_id: sensor.wetter_vorhersage_8h_code
+
+
+  # Buszeiten (Abfahrt als HH:MM). Diese IDs muessen zu deinen HA-Sensoren passen.
+  # Hinweis: ein frisches HA-Setup erzeugt sensor.bus_1_minuten (OHNE "_2").
+  - platform: homeassistant
+    id: bus1_time
+    entity_id: sensor.bus_1_minuten
+  - platform: homeassistant
+    id: bus2_time
+    entity_id: sensor.bus_2_minuten
+  - platform: homeassistant
+    id: bus3_time
+    entity_id: sensor.bus_3_minuten
+
+spi:
+  clk_pin: GPIO4
+  mosi_pin: GPIO5
+
+display:
+  - platform: waveshare_epaper
+    cs_pin: GPIO8
+    dc_pin: GPIO9
+    reset_pin: GPIO10
+    busy_pin: GPIO3
+    model: gdey042t81
+    reset_duration: 200ms
+    id: my_display
+    update_interval: never
+    full_update_every: 1
+    
+    lambda: |-
+      // Liest die Zahl aus dem HomeAssistant String
+      auto parse_code = [](std::string code_str) -> int {
+        int code = 0; bool is_negative = false; bool found_digit = false;
+        for (char c : code_str) {
+            if (c == '-' && !found_digit) is_negative = true;
+            else if (c >= '0' && c <= '9') { code = code * 10 + (c - '0'); found_digit = true; }
+            else if (found_digit) break;
+        }
+        return is_negative ? -code : code;
+      };
+
+      // Holt das GROSSE Bild
+      auto get_icon_big = [](int code) -> esphome::image::Image* {
+        switch(code) {
+          case 1: return id(icon_big_1); case 2: return id(icon_big_2); case 3: return id(icon_big_3); case 4: return id(icon_big_4); case 5: return id(icon_big_5); case 6: return id(icon_big_6); case 7: return id(icon_big_7); case 8: return id(icon_big_8); case 9: return id(icon_big_9); case 10: return id(icon_big_10); case 11: return id(icon_big_11); case 12: return id(icon_big_12); case 13: return id(icon_big_13); case 14: return id(icon_big_14); case 15: return id(icon_big_15); case 16: return id(icon_big_16); case 17: return id(icon_big_17); case 18: return id(icon_big_18); case 19: return id(icon_big_19); case 20: return id(icon_big_20); case 21: return id(icon_big_21); case 22: return id(icon_big_22); case 23: return id(icon_big_23); case 24: return id(icon_big_24); case 25: return id(icon_big_25); case 26: return id(icon_big_26); case 27: return id(icon_big_27); case 28: return id(icon_big_28); case 29: return id(icon_big_29); case 30: return id(icon_big_30);
+          case -1: return id(icon_big_m1); case -2: return id(icon_big_m2); case -3: return id(icon_big_m3); case -4: return id(icon_big_m4); case -5: return id(icon_big_m5); case -6: return id(icon_big_m6); case -7: return id(icon_big_m7); case -8: return id(icon_big_m8); case -9: return id(icon_big_m9); case -10: return id(icon_big_m10); case -11: return id(icon_big_m11); case -12: return id(icon_big_m12); case -13: return id(icon_big_m13); case -14: return id(icon_big_m14); case -15: return id(icon_big_m15); case -16: return id(icon_big_m16); case -17: return id(icon_big_m17); case -18: return id(icon_big_m18); case -19: return id(icon_big_m19); case -20: return id(icon_big_m20); case -21: return id(icon_big_m21); case -22: return id(icon_big_m22); case -23: return id(icon_big_m23); case -24: return id(icon_big_m24); case -25: return id(icon_big_m25); case -26: return id(icon_big_m26); case -27: return id(icon_big_m27); case -28: return id(icon_big_m28); case -29: return id(icon_big_m29); case -30: return id(icon_big_m30);
+          default: return id(icon_big_1);
+        }
+      };
+
+      // Holt das KLEINE Bild
+      auto get_icon_small = [](int code) -> esphome::image::Image* {
+        switch(code) {
+          case 1: return id(icon_small_1); case 2: return id(icon_small_2); case 3: return id(icon_small_3); case 4: return id(icon_small_4); case 5: return id(icon_small_5); case 6: return id(icon_small_6); case 7: return id(icon_small_7); case 8: return id(icon_small_8); case 9: return id(icon_small_9); case 10: return id(icon_small_10); case 11: return id(icon_small_11); case 12: return id(icon_small_12); case 13: return id(icon_small_13); case 14: return id(icon_small_14); case 15: return id(icon_small_15); case 16: return id(icon_small_16); case 17: return id(icon_small_17); case 18: return id(icon_small_18); case 19: return id(icon_small_19); case 20: return id(icon_small_20); case 21: return id(icon_small_21); case 22: return id(icon_small_22); case 23: return id(icon_small_23); case 24: return id(icon_small_24); case 25: return id(icon_small_25); case 26: return id(icon_small_26); case 27: return id(icon_small_27); case 28: return id(icon_small_28); case 29: return id(icon_small_29); case 30: return id(icon_small_30);
+          case -1: return id(icon_small_m1); case -2: return id(icon_small_m2); case -3: return id(icon_small_m3); case -4: return id(icon_small_m4); case -5: return id(icon_small_m5); case -6: return id(icon_small_m6); case -7: return id(icon_small_m7); case -8: return id(icon_small_m8); case -9: return id(icon_small_m9); case -10: return id(icon_small_m10); case -11: return id(icon_small_m11); case -12: return id(icon_small_m12); case -13: return id(icon_small_m13); case -14: return id(icon_small_m14); case -15: return id(icon_small_m15); case -16: return id(icon_small_m16); case -17: return id(icon_small_m17); case -18: return id(icon_small_m18); case -19: return id(icon_small_m19); case -20: return id(icon_small_m20); case -21: return id(icon_small_m21); case -22: return id(icon_small_m22); case -23: return id(icon_small_m23); case -24: return id(icon_small_m24); case -25: return id(icon_small_m25); case -26: return id(icon_small_m26); case -27: return id(icon_small_m27); case -28: return id(icon_small_m28); case -29: return id(icon_small_m29); case -30: return id(icon_small_m30);
+          default: return id(icon_small_1);
+        }
+      };
+
+      auto fix_zero = [](float v) { return (round(v) == 0.0) ? 0.0 : v; };
+
+      int w = 400; int h = 300;
+      it.fill(COLOR_OFF); 
+      int split_x = 240; int split_y = 220;
+      auto time = id(ha_time).now();
+      
+      if (time.is_valid()) {
+        it.strftime(0, 10, id(f_med), TextAlign::TOP_LEFT, "%H:%M", time);
+      }
+
+      int center_left = split_x / 2;
+      const char* wochentage[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
+      const char* monate[] = {"", "Jan", "Feb", "März", "April", "Mai", "Juni", "Juli", "Aug", "Sep", "Okt", "Nov", "Dez"};
+      if (time.is_valid()) {
+        char buffer[64];
+        if (time.day_of_week > 0) {
+           sprintf(buffer, "%s, %d. %s", wochentage[time.day_of_week - 1], time.day_of_month, monate[time.month]);
+           it.printf(center_left + 15, 0, id(f_large), TextAlign::TOP_CENTER, "%s", buffer);
+        }
+      }
+
+      int y_main = 90;
+      
+      // === GROSSES BILD (AKTUELLES WETTER) ===
+      if (id(wetter_code).has_state()) {
+        int code = parse_code(id(wetter_code).state);
+        // X und Y Koordinaten für das 110x110 Bild anpassen!
+        it.image(center_left - 105, y_main - 50, get_icon_big(code));
+      } else {
+        it.printf(center_left, y_main, id(f_small), TextAlign::CENTER, "Lade...");
+      }
+
+      if (id(temp_now).has_state()) {
+        it.printf(center_left + 10, y_main - 5, id(f_big), TextAlign::CENTER_LEFT, "%.0f°", fix_zero(id(temp_now).state));
+      }
+      
+      if (id(fc_d0_max).has_state()) {
+        it.printf(center_left - 50, y_main + 47, id(f_large2), TextAlign::TOP_CENTER, "H: %.0f°", fix_zero(id(fc_d0_max).state));
+      }
+
+      // Nur für Tiefsttemperatur
+      if (id(fc_d0_min).has_state()) {
+        it.printf(center_left + 49, y_main + 47, id(f_large2), TextAlign::TOP_CENTER, "T: %.0f°", fix_zero(id(fc_d0_min).state));
+      }
+
+      int y_stats = 175;
+
+      // === REGEN ===
+      // Icon bleibt an seiner festen Position links
+      it.print(37, y_stats, id(i_med), "\U000F0596"); 
+      
+      if (id(rain_prob).has_state()) { 
+        // WICHTIG: Die Zahl wird an X=90 rechtsbündig (TOP_RIGHT) verankert. 
+        // Wenn die Zahl größer wird, wächst sie nach links in Richtung des Icons.
+        it.printf(90, y_stats + 3, id(f_large2), TextAlign::TOP_RIGHT, "%.0f", id(rain_prob).state); 
+        
+        // Das "%" Zeichen wird knapp daneben bei X=92 linksbündig (TOP_LEFT) gesetzt.
+        it.print(92, y_stats + 12 , id(f_small), TextAlign::TOP_LEFT, "%"); 
+      }
+      
+      // === WIND ===
+      // Icon bleibt an seiner festen Position links
+      it.print(125, y_stats, id(i_med), "\U000f059d"); 
+      
+      if (id(wind_speed).has_state()) { 
+        // Die Zahl wird an X=178 rechtsbündig (TOP_RIGHT) verankert.
+        // Sie wächst nach links in Richtung des Wind-Icons.
+        it.printf(178, y_stats + 3, id(f_large2), TextAlign::TOP_RIGHT, "%.0f", id(wind_speed).state); 
+        
+        // "km/h" beginnt knapp daneben fest bei X=180
+        it.print(180, y_stats + 12 , id(f_small), TextAlign::TOP_LEFT, "km/h"); 
+      }
+      
+      int center_right = split_x + (w - split_x) / 2 ;
+      int bus_line_y = 100;
+      it.print(center_right - 70, 15, id(i_large), "\U000f07a0"); 
+      int bus_num_y = 2;
+      if(id(bus1_time).has_state()) {
+        it.printf(center_right + 30, bus_num_y + 1, id(f_huge), TextAlign::TOP_CENTER, "%s", id(bus1_time).state.c_str());
+      }
+      
+      if(id(bus2_time).has_state() && id(bus3_time).has_state()) {
+         it.printf(center_right - 45, bus_num_y + 58, id(f_large2), TextAlign::TOP_CENTER, "%s", id(bus2_time).state.c_str());
+         it.print(center_right + 3, bus_num_y + 58, id(i_med), TextAlign::TOP_CENTER, "\U000F0054");
+         it.printf(center_right + 50, bus_num_y + 58, id(f_large2), TextAlign::TOP_CENTER, "%s", id(bus3_time).state.c_str());
+      } else if (id(bus2_time).has_state()) {
+         it.printf(center_right, bus_num_y + 58, id(f_large2), TextAlign::TOP_CENTER, "%s", id(bus2_time).state.c_str());
+      }
+
+      it.line(split_x, bus_line_y, w, bus_line_y, COLOR_ON);
+      it.line(split_x, 0, split_x, bus_line_y, COLOR_ON);
+
+      int hour_now = 0; if (time.is_valid()) hour_now = time.hour;
+      int h4 = (hour_now + 4) % 24; int h8 = (hour_now + 8) % 24;
+      int col_w_right = (w - split_x) / 2;
+      int cx1 = split_x + col_w_right / 2;
+      int cx2 = split_x + col_w_right + col_w_right / 2;
+      int y_preview = bus_line_y + 15;
+
+      // === KLEINE BILDER (+4 STUNDEN) ===
+      it.printf(cx1 - 2, y_preview, id(f_med), TextAlign::TOP_CENTER, "%02d:00", h4);
+      if (id(fc_plus4_code).has_state()) {
+          int code = parse_code(id(fc_plus4_code).state);
+          it.image(cx1 - 25, y_preview + 23, get_icon_small(code));
+      }
+      
+      // Temperatur genau zentriert unter das Bild (cx1 statt cx1 - 15)
+      if (id(fc_plus4_temp).has_state()) {
+          it.printf(cx1, y_preview + 67, id(f_med), TextAlign::TOP_CENTER, "%.0f°", fix_zero(id(fc_plus4_temp).state));
+      }
+
+      // Regenwahrscheinlichkeit als Balken (unter der Temperatur)
+      if (id(fc_plus4_prob).has_state()) {
+          float prob = id(fc_plus4_prob).state;
+          // Sicherstellen, dass der Wert zwischen 0 und 100 liegt
+          if (prob < 0) prob = 0;
+          if (prob > 100) prob = 100;
+
+          // Balken-Einstellungen (Hier kannst du die Optik anpassen)
+          int bar_w = 40; // Gesamtbreite des Balkens in Pixeln
+          int bar_h = 6;  // Höhe des Balkens in Pixeln
+          int bar_x = cx1 - (bar_w / 2); // X-Startpunkt (Balken wird um cx1 zentriert)
+          int bar_y = y_preview + 95;    // Y-Position (unterhalb der Temp. Ggf. leicht anpassen!)
+
+          // Berechne die Breite der Füllung basierend auf Prozent
+          int fill_w = (prob / 100.0) * bar_w;
+
+          // 1. Zeichne den Rahmen (Umriss des Balkens)
+          it.rectangle(bar_x, bar_y, bar_w, bar_h);
+          
+          // 2. Zeichne die Füllung
+          if (fill_w > 0) {
+              it.filled_rectangle(bar_x, bar_y, fill_w, bar_h);
+          }
+      }
+
+
+      // === KLEINE BILDER (+8 STUNDEN) ===
+      it.printf(cx2 - 2, y_preview, id(f_med), TextAlign::TOP_CENTER, "%02d:00", h8);
+      if (id(fc_plus8_code).has_state()) {
+          int code = parse_code(id(fc_plus8_code).state);
+          it.image(cx2 - 25, y_preview + 23, get_icon_small(code));
+      }
+      
+      // Temperatur genau zentriert unter das Bild (cx2 statt cx2 - 15)
+      if (id(fc_plus8_temp).has_state()) {
+          it.printf(cx2, y_preview + 67, id(f_med), TextAlign::TOP_CENTER, "%.0f°", fix_zero(id(fc_plus8_temp).state));
+      }
+
+      // Regenwahrscheinlichkeit als Balken (unter der Temperatur)
+      if (id(fc_plus8_prob).has_state()) {
+          float prob = id(fc_plus8_prob).state;
+          // Sicherstellen, dass der Wert zwischen 0 und 100 liegt
+          if (prob < 0) prob = 0;
+          if (prob > 100) prob = 100;
+
+          // Balken-Einstellungen (Hier kannst du die Optik anpassen)
+          int bar_w = 40; // Gesamtbreite des Balkens in Pixeln
+          int bar_h = 6;  // Höhe des Balkens in Pixeln
+          int bar_x = cx2 - (bar_w / 2); // X-Startpunkt (Balken wird um cx2 zentriert)
+          int bar_y = y_preview + 95;    // Y-Position (unterhalb der Temp. Ggf. leicht anpassen!)
+
+          // Berechne die Breite der Füllung basierend auf Prozent
+          int fill_w = (prob / 100.0) * bar_w;
+
+          // 1. Zeichne den Rahmen (Umriss des Balkens)
+          it.rectangle(bar_x, bar_y, bar_w, bar_h);
+          
+          // 2. Zeichne die Füllung
+          if (fill_w > 0) {
+              it.filled_rectangle(bar_x, bar_y, fill_w, bar_h);
+          }
+      }
+
+      // === DEINE NEUEN VERSCHIEBUNGEN (in Pixeln) ===
+      int offset_x = 20;  // nach rechts (positiver Wert)
+      int offset_y = -20; // nach oben (negativer Wert!)
+
+      it.line(0, split_y, w, split_y, COLOR_ON);
+      int col_w = w / 4; 
+      
+      // y_start mit dem Offset nach oben verschieben:
+      int y_start = split_y + offset_y; 
+      
+      // === KLEINE BILDER (4 TAGE VORHERSAGE) ===
+      esphome::image::Image* fc_icons[] = { 
+        id(fc_d1_code).has_state() ? get_icon_small(parse_code(id(fc_d1_code).state)) : id(icon_small_1), 
+        id(fc_d2_code).has_state() ? get_icon_small(parse_code(id(fc_d2_code).state)) : id(icon_small_1), 
+        id(fc_d3_code).has_state() ? get_icon_small(parse_code(id(fc_d3_code).state)) : id(icon_small_1), 
+        id(fc_d4_code).has_state() ? get_icon_small(parse_code(id(fc_d4_code).state)) : id(icon_small_1) 
+      };
+      
+      float fc_max[] = { id(fc_d1_max).state, id(fc_d2_max).state, id(fc_d3_max).state, id(fc_d4_max).state };
+      float fc_min[] = { id(fc_d1_min).state, id(fc_d2_min).state, id(fc_d3_min).state, id(fc_d4_min).state };
+
+      if (time.is_valid()) {
+        for(int i=0; i<4; i++) {
+           int x_col_start = i * col_w; int x_col_end = (i + 1) * col_w; int cx = x_col_start + (col_w / 2); 
+           int d_idx = (time.day_of_week + i) % 7;
+           it.printf(x_col_start + 7, y_start + 35, id(f_med), TextAlign::TOP_LEFT, "%s", wochentage[d_idx]); 
+           
+           it.image(cx - 10, y_start + 25, fc_icons[i]);
+
+           if (!isnan(fc_max[i]) && !isnan(fc_min[i])) {
+              it.printf(cx, y_start + 70, id(f_large2), TextAlign::TOP_CENTER, "%.0f°/%.0f°", fix_zero(fc_max[i]), fix_zero(fc_min[i]));
+           } else { it.print(cx, y_start + 70, id(f_tiny), TextAlign::TOP_CENTER, "--"); }
+           if (i < 3) it.line(x_col_end, split_y, x_col_end, h, COLOR_ON);
+        }
+      }
+
+
+script:
+  - id: go_to_sleep
+    then:
+      - if:
+          condition:
+            binary_sensor.is_on: ha_maintenance_mode
+          then:
+            - logger.log: "Wartungsmodus AN: Kein Sleep."
+            - deep_sleep.prevent: deep_sleep_component 
+          else:
+            - lambda: |-
+                uint64_t pir_mask = (1ULL << 1); // GPIO 1
+                uint64_t btn_mask = (1ULL << 2); // GPIO 2
+
+                esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+                uint64_t gpio_mask = esp_sleep_get_gpio_wakeup_status();
+                bool wake_by_pir = (cause == ESP_SLEEP_WAKEUP_GPIO && (gpio_mask & pir_mask));
+                
+                auto time_now = id(ha_time).now();
+                int minutes = time_now.minute;
+                int seconds = time_now.second;
+                int seconds_until_hour = 3600 - (minutes * 60 + seconds);
+                if (seconds_until_hour <= 10) seconds_until_hour = 3600;
+
+                if (wake_by_pir) {
+                    ESP_LOGD("sleep", "PIR Ausloesung -> Schlafe 15 min.");
+                    esp_deep_sleep_enable_gpio_wakeup(btn_mask, ESP_GPIO_WAKEUP_GPIO_LOW);
+                    id(deep_sleep_component).set_sleep_duration(15 * 60 * 1000);
+                } 
+                else {
+                    ESP_LOGD("sleep", "Schlafe bis naechste Stunde (%d s).", seconds_until_hour);
+                    esp_deep_sleep_enable_gpio_wakeup(btn_mask, ESP_GPIO_WAKEUP_GPIO_LOW);
+                    esp_deep_sleep_enable_gpio_wakeup(pir_mask, ESP_GPIO_WAKEUP_GPIO_HIGH);
+                    id(deep_sleep_component).set_sleep_duration(seconds_until_hour * 1000);
+                }
+
+            - deep_sleep.enter: deep_sleep_component
+
+deep_sleep:
+  id: deep_sleep_component
+  run_duration: 120s
+  sleep_duration: 60min
+  
+  wakeup_pin:
+    number: GPIO2
+    mode: INPUT_PULLUP
+    inverted: true
+    allow_other_uses: true
