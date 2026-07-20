@@ -3,7 +3,7 @@
 Ein stromsparendes 4.2″-E-Paper-Display auf Basis eines **ESP32-C3** und **ESPHome**.
 Es zeigt das aktuelle Wetter, Regenwahrscheinlichkeit, Wind, die nächsten
 Busabfahrten und eine 4-Tage-Vorhersage – und schläft die meiste Zeit, damit der
-Akku lange hält. Aufgeweckt wird es stündlich, per Bewegungsmelder oder per Taster.
+Akku lange hält (min. 2 Monate) . Aufgeweckt wird es stündlich, per Bewegungsmelder oder per Taster.
 
 > ⚠️ **Wichtigste Voraussetzung:** Inki holt **alle** Daten aus **Home Assistant**.
 > Ohne eine laufende HA-Instanz mit den passenden Sensoren bleibt das Display leer.
